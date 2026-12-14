@@ -39,6 +39,14 @@ def alohamini_cameras_config() -> dict[str, CameraConfig]:
             fourcc="MJPG",
             rotation=Cv2Rotation.NO_ROTATION,
         ),
+        "left_wrist": OpenCVCameraConfig(
+            index_or_path="/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._USB2.0_CAM1_USB2.0_CAM1-video-index0",
+            fps=30,
+            width=640,
+            height=480,
+            fourcc="MJPG",
+            rotation=Cv2Rotation.NO_ROTATION,
+        ),
     }
 
 

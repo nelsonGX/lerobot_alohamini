@@ -77,7 +77,7 @@ function Record() {
   // Cameras are always the rightmost column, beside everything else.
   return (
     <div
-      className={`grid gap-6 ${live ? "xl:grid-cols-[minmax(0,1fr)_minmax(260px,22vw)]" : "lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_320px_minmax(260px,22vw)]"}`}
+      className={`grid gap-6 ${live ? "xl:grid-cols-[minmax(0,1fr)_minmax(260px,46vw)]" : "lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_320px_minmax(260px,36vw)]"}`}
     >
       <div className="grid min-w-0 content-start gap-6">
         <div>

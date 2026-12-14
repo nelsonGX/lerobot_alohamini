@@ -31,7 +31,7 @@ export default function WatchPage() {
   const remaining = st?.remaining_s ?? st?.episode_time_s ?? 0;
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(280px,34vw)]">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(280px,46vw)]">
       <div className="grid min-w-0 content-start gap-6">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line pb-3">
           <span className="font-mono text-sm font-semibold tracking-tight">
