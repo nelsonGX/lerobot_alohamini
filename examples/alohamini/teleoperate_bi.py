@@ -1,5 +1,7 @@
 import argparse
+import logging
 import os
+import threading
 import time
 
 from lerobot.robots.alohamini import AlohaMiniClient, AlohaMiniClientConfig
@@ -138,30 +140,57 @@ if not keyboard.is_connected:
 if not robot.is_connected or not leader.is_connected or not keyboard.is_connected:
     print("⚠️ Warning: Some devices are not connected! Still running for debug.")
 
-# Main loop: 50 Hz command/state control with an independent 30 Hz camera cadence.
-next_camera_request_t = time.perf_counter()
-camera_interval_s = 1.0 / CAMERA_FPS
-while True:
-    t0 = time.perf_counter()
+# The arm command path must never wait on camera traffic. Observations (state + JPEG
+# frames) are fetched on their own thread; the control loop only reads the leader and
+# sends commands. send_action() still refuses to command once the last valid feedback
+# is older than the Host watchdog timeout, so a stalled observation thread stops motion.
+latest_action: dict = {}
+stop_event = threading.Event()
 
-    request_cameras = t0 >= next_camera_request_t
-    if request_cameras:
-        while next_camera_request_t <= t0:
-            next_camera_request_t += camera_interval_s
-    observation = (
-        robot.get_observation(include_cameras=request_cameras) if not NO_ROBOT else {}
-    )
-    arm_actions = leader.get_action() if not NO_LEADER else {}
-    arm_actions = {f"arm_{k}": v for k, v in arm_actions.items()}
-    keyboard_keys = keyboard.get_action() if keyboard.is_connected else {}
-    base_action = robot._from_keyboard_to_base_action(keyboard_keys)
-    lift_action = robot._from_keyboard_to_lift_action(keyboard_keys)
 
-    action = {**arm_actions, **base_action, **lift_action}
-    if DISPLAY:
-        log_rerun_data(observation, action)
+def observation_worker() -> None:
+    next_camera_request_t = time.perf_counter()
+    camera_interval_s = 1.0 / CAMERA_FPS
+    while not stop_event.is_set():
+        t0 = time.perf_counter()
+        request_cameras = t0 >= next_camera_request_t
+        if request_cameras:
+            while next_camera_request_t <= t0:
+                next_camera_request_t += camera_interval_s
+        try:
+            observation = robot.get_observation(include_cameras=request_cameras)
+            if DISPLAY:
+                log_rerun_data(observation, latest_action)
+        except Exception:
+            logging.exception("Observation update failed")
+        precise_sleep(max(1.0 / FPS - (time.perf_counter() - t0), 0.0))
 
-    if not NO_ROBOT:
-        robot.send_action(action)
 
-    precise_sleep(max(1.0 / FPS - (time.perf_counter() - t0), 0.0))
+observation_thread = None
+if not NO_ROBOT:
+    observation_thread = threading.Thread(target=observation_worker, name="alohamini-observation", daemon=True)
+    observation_thread.start()
+
+try:
+    while True:
+        t0 = time.perf_counter()
+
+        arm_actions = leader.get_action() if not NO_LEADER else {}
+        arm_actions = {f"arm_{k}": v for k, v in arm_actions.items()}
+        keyboard_keys = keyboard.get_action() if keyboard.is_connected else {}
+        base_action = robot._from_keyboard_to_base_action(keyboard_keys)
+        lift_action = robot._from_keyboard_to_lift_action(keyboard_keys)
+
+        action = {**arm_actions, **base_action, **lift_action}
+        latest_action = action
+
+        if not NO_ROBOT:
+            robot.send_action(action)
+        elif DISPLAY:
+            log_rerun_data({}, action)
+
+        precise_sleep(max(1.0 / FPS - (time.perf_counter() - t0), 0.0))
+finally:
+    stop_event.set()
+    if observation_thread is not None:
+        observation_thread.join(timeout=1.0)

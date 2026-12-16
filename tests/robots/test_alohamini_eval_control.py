@@ -75,7 +75,7 @@ def test_panel_commands_end_discard_judge_and_start_episodes(monkeypatch, tmp_pa
     monkeypatch.setattr(evaluate_bi, "EngageRamp", lambda **_kw: Mock(apply=lambda action, _obs: action))
     monkeypatch.setattr(evaluate_bi, "auto_select_torch_device", lambda: "cpu")
     monkeypatch.setattr(
-        evaluate_bi.PreTrainedConfig, "from_pretrained", lambda _p: SimpleNamespace(type="act")
+        evaluate_bi.PreTrainedConfig, "from_pretrained", lambda _p: SimpleNamespace(type="act", image_features={})
     )
     monkeypatch.setattr(evaluate_bi, "get_policy_class", lambda _type: Mock())
     monkeypatch.setattr(
@@ -178,7 +178,7 @@ def standby_harness(monkeypatch, tmp_path, robot, script):
     monkeypatch.setattr(
         evaluate_bi.PreTrainedConfig,
         "from_pretrained",
-        lambda p: loaded.append(p) or SimpleNamespace(type="act"),
+        lambda p: loaded.append(p) or SimpleNamespace(type="act", image_features={}),
     )
     monkeypatch.setattr(evaluate_bi, "get_policy_class", lambda _type: Mock())
     monkeypatch.setattr(
@@ -303,3 +303,17 @@ def test_home_move_slews_holds_and_reports_arrival():
     assert move.step(obs)["a.pos"] == 0.0
     assert not move.arrived(obs)  # commanded home, but the arm hasn't followed yet
     assert move.arrived({"a.pos": 0.3, "b.pos": 10.0})
+
+
+def test_eval_camera_selection():
+    cameras = dict.fromkeys(["overhead", "chest", "left_wrist", "right_wrist"])
+    old = SimpleNamespace(type="act", image_features=["observation.images.overhead", "observation.images.chest"])
+    new = SimpleNamespace(type="act", image_features=[f"observation.images.{name}" for name in cameras])
+    select = evaluate_bi.select_cameras
+    assert list(select(cameras, [old], None)) == ["overhead", "chest"]
+    assert list(select(cameras, [old], "chest, overhead")) == ["overhead", "chest"]
+    assert select(cameras, [old, new], None) == cameras
+    assert select(cameras, [SimpleNamespace(type="smolvla")], None) == cameras
+    for invalid in ("chest", "chest,overhead,unknown", "chest,overhead,chest", ""):
+        with pytest.raises(ValueError):
+            select(cameras, [old], invalid)

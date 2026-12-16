@@ -39,8 +39,18 @@ def alohamini_cameras_config() -> dict[str, CameraConfig]:
             fourcc="MJPG",
             rotation=Cv2Rotation.NO_ROTATION,
         ),
+        # Both wrist cams are the same Sonix model with the same serial, so they share one by-id link;
+        # they are told apart by USB port instead. Keep each wrist cam plugged into its own port.
         "left_wrist": OpenCVCameraConfig(
-            index_or_path="/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._USB2.0_CAM1_USB2.0_CAM1-video-index0",
+            index_or_path="/dev/v4l/by-path/platform-3610000.usb-usb-0:2.4:1.0-video-index0",
+            fps=30,
+            width=640,
+            height=480,
+            fourcc="MJPG",
+            rotation=Cv2Rotation.NO_ROTATION,
+        ),
+        "right_wrist": OpenCVCameraConfig(
+            index_or_path="/dev/v4l/by-path/platform-3610000.usb-usb-0:2.1.1:1.0-video-index0",
             fps=30,
             width=640,
             height=480,

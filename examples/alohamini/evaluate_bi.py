@@ -126,6 +126,28 @@ def parse_standby_policies(text: str) -> list[dict]:
     return parsed
 
 
+def select_cameras(available, configs, selection: str | None):
+    """Use the union of ACT views for standby, keeping all views for other policy types."""
+    required = {
+        key.removeprefix("observation.images.")
+        for cfg in configs if cfg.type == "act"
+        for key in cfg.image_features
+    }
+    if selection is None:
+        names = required if required and all(cfg.type == "act" for cfg in configs) else set(available)
+    else:
+        requested = [name.strip() for name in selection.split(",")]
+        names = set(requested)
+        if "" in names or len(names) != len(requested):
+            raise ValueError("--robot.cameras expects unique, non-empty camera names")
+    unknown = (names | required) - available.keys()
+    if unknown:
+        raise ValueError(f"Unknown cameras: {sorted(unknown)}. Available: {', '.join(available)}")
+    if missing := required - names:
+        raise ValueError(f"Missing cameras required by ACT: {', '.join(sorted(missing))}")
+    return {name: camera for name, camera in available.items() if name in names}
+
+
 def load_policy(path: str, args, device: str):
     """Load one checkpoint onto the device; returns (config, policy, inference config)."""
     policy_cfg = PreTrainedConfig.from_pretrained(path)
@@ -279,6 +301,11 @@ def main():
         default=True,
         help="Whether to upload the evaluation dataset to Hugging Face Hub.",
     )
+    parser.add_argument(
+        "--robot.cameras", dest="cameras",
+        help="Comma-separated camera names for evaluation and recording. Defaults to ACT checkpoint views "
+        "or all cameras for other policies.",
+    )
     parser.add_argument("--robot.remote_ip", "--remote_ip", dest="remote_ip", type=str, default="127.0.0.1")
     parser.add_argument("--robot.id", "--robot_id", dest="robot_id", type=str, default="my_alohamini")
     parser.add_argument(
@@ -374,6 +401,11 @@ def main():
     robot_config = AlohaMiniClientConfig(
         remote_ip=args.remote_ip, id=args.robot_id, robot_model=args.robot_model
     )
+    try:
+        robot_config.cameras = select_cameras(robot_config.cameras, [item[1] for item in loaded], args.cameras)
+    except ValueError as exc:
+        parser.error(str(exc))
+    print(f"[EVAL] Cameras: {', '.join(robot_config.cameras)}", flush=True)
     robot = AlohaMiniClient(robot_config)
     robot.connect()
     robot_wrapper = ThreadSafeRobot(robot)
@@ -421,6 +453,14 @@ def main():
             dataset_stats=dataset.meta.stats if dataset is not None else None,
             preprocessor_overrides={"device_processor": {"device": device}},
         )
+        # Standby checkpoints can require different views of the same robot.
+        policy_features = dataset_features
+        if cfg.type == "act" and cfg.image_features:
+            views = cfg.image_features
+            policy_features = {
+                key: feature for key, feature in dataset_features.items()
+                if not key.startswith("observation.images.") or key in views
+            }
         engine = create_inference_engine(
             inference_cfg,
             policy=policy,
@@ -428,7 +468,7 @@ def main():
             postprocessor=postprocessor,
             robot_wrapper=robot_wrapper,
             hw_features=hw_features,
-            dataset_features=dataset_features,
+            dataset_features=policy_features,
             ordered_action_keys=ordered_action_keys,
             task=spec["task"],
             fps=float(args.fps),
@@ -436,6 +476,7 @@ def main():
         )
         policies[spec["name"]] = {
             "engine": engine,
+            "features": policy_features,
             "task": spec["task"],
             "episode_time_s": spec["episode_time_s"],
         }
@@ -656,7 +697,7 @@ def main():
                 obs_processed = robot_observation_processor(obs_raw)
                 if interpolator.needs_new_action():
                     engine.notify_observation(obs_processed)
-                obs_frame = build_dataset_frame(dataset_features, obs_processed, prefix=OBS_STR)
+                obs_frame = build_dataset_frame(policies[current]["features"], obs_processed, prefix=OBS_STR)
 
                 inference_started = time.perf_counter()
                 if interpolator.needs_new_action():

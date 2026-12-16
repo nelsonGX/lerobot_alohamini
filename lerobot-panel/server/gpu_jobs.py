@@ -67,6 +67,9 @@ class JobRequest(BaseModel):
     robot_ip: str = Field(default="127.0.0.1", pattern=r"^[A-Za-z0-9][A-Za-z0-9.-]*$")
     robot_model: Literal["alohamini1", "alohamini2", "alohamini2pro"] = "alohamini1"
     robot_ready: bool = False
+    cameras: list[Literal["overhead", "chest", "left_wrist", "right_wrist"]] | None = Field(
+        default=None, min_length=1, max_length=4
+    )
     # Action chunking. chunk_size is fixed by trained weights, so it is only set for new training runs;
     # n_action_steps (actions executed per prediction) can also be lowered at evaluation time.
     chunk_size: int | None = Field(default=None, ge=1, le=1000)
@@ -198,6 +201,7 @@ def command(req: JobRequest, output: Path) -> list[str]:
             f"--output_dir={output}",
             *chunk_args(req),
         ]
+    camera_args = [f"--robot.cameras={','.join(req.cameras)}"] if req.cameras else []
     if req.standby_policies:
         policies = [
             {"name": p.name, "path": p.checkpoint, "task": p.task, "episode_time_s": p.episode_time_s}
@@ -215,6 +219,7 @@ def command(req: JobRequest, output: Path) -> list[str]:
             "--eval.panel_control=true",
             f"--output_dir={output}",
             "--inference.type=sync",
+            *camera_args,
             *chunk_args(req),
         ]
     cmd = [
@@ -235,6 +240,7 @@ def command(req: JobRequest, output: Path) -> list[str]:
         f"--eval.wait_for_start={str(req.wait_for_start).lower()}",
         f"--output_dir={output}",
         f"--inference.type={req.inference}",
+        *camera_args,
         *chunk_args(req),
     ]
     if req.rtc_queue_threshold is not None:

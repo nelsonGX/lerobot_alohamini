@@ -27,6 +27,7 @@ const initialForm = {
   steps: 20000, batch: 8, saveFreq: 5000, workers: 4, trainPrediction: initialPrediction,
   // Evaluation
   checkpoint: "", env: "aloha" as keyof typeof envTasks, simTask: envTasks.aloha, episodes: 10, parallel: 8,
+  cameras: [] as string[],
   robotTask: "", continuous: true, record: false, evalDataset: "", duration: 60, reset: 10, waitForStart: false, evalPrediction: initialPrediction,
 };
 type Form = typeof initialForm;
@@ -82,6 +83,7 @@ export default function TrainPage() {
       : predictionPayload(form.evalPrediction, kind, evalPolicy, false);
     await request<Job>("/api/gpu/jobs", "POST", {
       kind, name: form.name,
+      ...(live && form.cameras.length ? { cameras: form.cameras } : {}),
       dataset: kind === "train" ? form.dataset : live && form.record ? form.evalDataset : "",
       dataset_root: kind === "train" ? form.root : "",
       policy: form.policy,
@@ -206,6 +208,19 @@ export default function TrainPage() {
               <Field label="Instruction" hint={isVla(evalPolicy) ? "Use the same wording as in the training data." : "Stored with the episodes; ACT/diffusion ignore it."}>
                 <input required className={inputClass} value={form.robotTask} onChange={e => set({ robotTask: e.target.value })} placeholder="Pick up the red block and put it in the bowl" />
               </Field>
+            </Section>
+            <Section title="Evaluation cameras">
+              <p className="text-sm text-ink-2">Leave all unchecked to use the ACT checkpoint’s cameras or all cameras for other policies.</p>
+              <div className="grid grid-cols-2 gap-2">
+                {["overhead", "chest", "left_wrist", "right_wrist"].map(camera => (
+                  <label key={camera} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={form.cameras.includes(camera)}
+                      onChange={e => set({ cameras: e.target.checked
+                        ? [...form.cameras, camera] : form.cameras.filter(name => name !== camera) })} />
+                    {camera.replace("_", " ")}
+                  </label>
+                ))}
+              </div>
             </Section>
             <Section title="Run">
               <Segmented label="Run length" value={form.continuous ? "continuous" : "episodes"} onChange={v => set({ continuous: v === "continuous" })}

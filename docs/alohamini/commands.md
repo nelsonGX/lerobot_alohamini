@@ -401,6 +401,12 @@ uv run lerobot-train \
 
 ## Evaluation
 
+Live ACT evaluation automatically selects the camera names in the checkpoint. Other policies default to all
+configured cameras. To choose cameras manually, use **Live robot → Evaluation cameras** in the panel or add
+`--robot.cameras=overhead,chest` to the command below. The other available names are `left_wrist` and
+`right_wrist`. The selection also controls evaluation recordings. ACT requires every trained view.
+The host can continue streaming all four cameras.
+
 Evaluate a local checkpoint:
 
 ```bash
